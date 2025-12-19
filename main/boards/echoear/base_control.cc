@@ -9,8 +9,12 @@
 #include "device_state.h"
 #include <esp_log.h>
 #include <esp_timer.h>
+#include "customer_ui/alarm_manager.h"
+#include "customer_ui/alarm_api.h"
 
 #define TAG "BaseControl"
+
+const char *current_page = nullptr;
 
 BaseControl::BaseControl(EspS3Cat* board) : board_(board)
 {
@@ -18,6 +22,7 @@ BaseControl::BaseControl(EspS3Cat* board) : board_(board)
     last_heartbeat_time_ = 0;
     heartbeat_check_timer_ = nullptr;
     calibrate_semaphore_ = xSemaphoreCreateBinary();
+
     if (calibrate_semaphore_ == nullptr) {
         ESP_LOGE(TAG, "Failed to create calibrate semaphore");
     }
@@ -75,11 +80,22 @@ void BaseControl::Initialize()
     // Initialize to offline state
     echo_base_online_ = false;
     last_heartbeat_time_ = 0;
+
+    Display* display = board_->GetDisplay();
+    auto &app = Application::GetInstance();
+    if (display == nullptr) {
+        return;
+    }
+    emote::EmoteDisplay* emote_display = dynamic_cast<emote::EmoteDisplay*>(display);
+    if (emote_display) {
+        emote_display->SetBaseImgApi("base_off");
+    }
 }
 
 void BaseControl::HandleCommand(uint8_t cmd, uint8_t *data, int data_len)
 {
     Display* display = board_->GetDisplay();
+    auto &app = Application::GetInstance();
     if (display == nullptr) {
         return;
     }
@@ -97,8 +113,7 @@ void BaseControl::HandleCommand(uint8_t cmd, uint8_t *data, int data_len)
     switch (cmd) {
     case ECHO_BASE_CMD_RECV_SLIDE_SWITCH: {
         if (data_len >= 2) {
-            auto &app = Application::GetInstance();
-
+            
             uint16_t event = (data[0] << 8) | data[1];
             switch (event) {
             case ECHO_BASE_CMD_RECV_SWITCH_SLIDE_DOWN:
@@ -107,7 +122,28 @@ void BaseControl::HandleCommand(uint8_t cmd, uint8_t *data, int data_len)
                 break;
             case ECHO_BASE_CMD_RECV_SWITCH_SLIDE_UP:
                 ESP_LOGI(TAG, "Slide switch up");
-                app.ToggleChatState();
+                current_page = ui_bridge_get_current_page();
+                if (strcmp(current_page, PAGE_MUYU) == 0) {
+                    main_ui_switch_page(UI_BRIDGE_PAGE_HOME);
+                    ESP_LOGI(TAG, "Switch to DUMMY");
+                } else if (strcmp(current_page, PAGE_POMODORO) == 0) {
+                    alarm_start_pomodoro(5);
+                    ESP_LOGI(TAG, "Restart POMODORO");
+                } else {
+                    app.ToggleChatState();
+                }
+                break;
+            case ECHO_BASE_CMD_RECV_SWITCH_SINGLE_CLICK:
+                ESP_LOGI(TAG, "Single click");
+                current_page = ui_bridge_get_current_page();
+                if (strcmp(current_page, PAGE_MUYU) == 0) {
+
+                    muyu_click_event();
+                    
+                    ESP_LOGI(TAG, "Set MAIN_EVENT_PLAY_MUYU");
+                } else {
+                    main_ui_switch_page(PAGE_MUYU); 
+                }
                 break;
             case ECHO_BASE_CMD_RECV_CALIBRATE_START:
                 ESP_LOGI(TAG, "Calibrate start");
@@ -170,6 +206,7 @@ void BaseControl::HandleCommand(uint8_t cmd, uint8_t *data, int data_len)
             if (was_offline) {
                 ESP_LOGI(TAG, "Echo base connected (reinserted)");
                 emote_display->InsertAnimDialog("insert", 3000);
+                emote_display->SetBaseImgApi("base_on");            
             }
             break;
         }
@@ -202,6 +239,11 @@ void BaseControl::HeartbeatCheckTimerCallback(void* arg)
     if (self->echo_base_online_ && time_since_last_heartbeat > BaseControl::HEARTBEAT_TIMEOUT_MS) {
         self->echo_base_online_ = false;
         ESP_LOGW(TAG, "Echo base disconnected (timeout: %lld ms)", time_since_last_heartbeat);
+        Display* display = self->board_->GetDisplay();
+        emote::EmoteDisplay* emote_display = dynamic_cast<emote::EmoteDisplay*>(display);
+        if (emote_display) {
+            emote_display->SetBaseImgApi("base_off");
+        }
     }
 }
 

@@ -45,9 +45,12 @@ static const char* TAG = "EmoteDisplay";
 #define UI_ELEMENT_LISTEN_ANIM   "listen_anim"
 #define UI_ELEMENT_STATUS_ICON   "status_icon"
 #define UI_ELEMENT_EMERG_DLG     "emerg_dlg"
-
+#define UI_ELEMENT_BASE_LABEL    "base_label"
+#define UI_ELEMENT_STATUS_BASE   "base_icon"
 // Icon Names - Centralized Management
 #define ICON_MIC                 "icon_mic"
+#define BASE_ON                  "base_on"
+#define BASE_OFF                 "base_off"
 #define ICON_BATTERY             "icon_tips"
 #define ICON_SPEAKER_ZZZ         "icon_speaker"
 #define ICON_WIFI_FAILED         "icon_WiFi_failed"
@@ -68,10 +71,13 @@ static gfx_obj_t* g_obj_anim_eye = nullptr;
 static gfx_obj_t* g_obj_anim_listen = nullptr;
 static gfx_obj_t* g_obj_img_status = nullptr;
 static gfx_obj_t* g_obj_anim_emerg_dlg = nullptr;
+static gfx_obj_t* g_obj_label_base = nullptr;
+static gfx_obj_t* g_obj_img_base = nullptr;
 
 // Track current icon to determine when to show time
 static std::string g_current_icon_type = ICON_WIFI_FAILED;
 static gfx_image_dsc_t g_icon_img_dsc;
+static gfx_image_dsc_t g_base_img_dsc;
 
 
 // ============================================================================
@@ -140,7 +146,7 @@ public:
 
     void SetEyes(const std::string &emoji_name, const bool repeat, const int fps, EmoteDisplay* const display);
     void SetIcon(const std::string &icon_name, EmoteDisplay* const display);
-
+    void SetBaseImg(const std::string &icon_name, EmoteDisplay* const display);
     void* GetEngineHandle() const
     {
         return engine_handle_;
@@ -178,7 +184,7 @@ static void SetUIDisplayMode(const UIDisplayMode mode, EmoteDisplay* const displ
     gfx_obj_set_visible(g_obj_anim_listen, false);
     gfx_obj_set_visible(g_obj_label_clock, false);
     gfx_obj_set_visible(g_obj_label_toast, false);
-
+    gfx_obj_set_visible(g_obj_label_base, false);
     // Show the selected control
     switch (mode) {
     case UIDisplayMode::SHOW_LISTENING: {
@@ -285,6 +291,16 @@ static void SetupUI(const gfx_handle_t engine_handle, EmoteDisplay* const displa
     gfx_obj_align(g_obj_anim_emerg_dlg, GFX_ALIGN_CENTER, 0, 0);
     gfx_obj_set_visible(g_obj_anim_emerg_dlg, false);
 
+    g_obj_label_base = gfx_label_create(engine_handle);
+    gfx_obj_align(g_obj_label_base, GFX_ALIGN_BOTTOM_MID, 0, -20);
+    gfx_obj_set_size(g_obj_label_base, 300, 50);
+    gfx_label_set_text(g_obj_label_base, "请安装底座并供电");
+    gfx_label_set_color(g_obj_label_base, GFX_COLOR_HEX(0xFFFFFF));
+    gfx_label_set_text_align(g_obj_label_base, GFX_TEXT_ALIGN_CENTER);
+    gfx_label_set_font(g_obj_label_base, (gfx_font_t)&BUILTIN_TEXT_FONT);
+
+    g_obj_img_base = gfx_img_create(engine_handle);
+    gfx_obj_align(g_obj_img_base, GFX_ALIGN_BOTTOM_MID, 0, -80);
     SetUIDisplayMode(UIDisplayMode::SHOW_TIPS, display);
 }
 
@@ -364,6 +380,45 @@ void EmoteEngine::SetIcon(const std::string &icon_name, EmoteDisplay* const disp
     } else {
         ESP_LOGW(TAG, "SetIcon: No icon data found for %s", icon_name.c_str());
     }
+    g_current_icon_type = icon_name;
+}
+void EmoteEngine::SetBaseImg(const std::string &icon_name, EmoteDisplay* const display)
+{
+    if (!engine_handle_) {
+        ESP_LOGE(TAG, "SetIcon: engine_handle_ is nullptr");
+        return;
+    }
+
+    if (!display) {
+        ESP_LOGE(TAG, "SetIcon: display is nullptr");
+        return;
+    }
+
+    const AssetData icon_data = display->GetIconData(icon_name);
+    if (icon_data.data) {
+        DisplayLockGuard lock(display);
+
+        std::memcpy(&g_base_img_dsc.header, icon_data.data, sizeof(gfx_image_header_t));
+        g_base_img_dsc.data = static_cast<const uint8_t*>(icon_data.data) + sizeof(gfx_image_header_t);
+        g_base_img_dsc.data_size = icon_data.size - sizeof(gfx_image_header_t);
+
+        gfx_img_set_src(g_obj_img_base, &g_base_img_dsc);
+
+        /* ===== 新增逻辑：根据 icon_name 控制 label 显隐 ===== */
+        if (g_obj_label_base) {
+            if (icon_name == "base_off") {
+                gfx_obj_set_visible(g_obj_label_base, true);
+            } else if (icon_name == "base_on") {
+                gfx_obj_set_visible(g_obj_label_base, false);
+            }
+        }
+        /* ================================================= */
+
+        ESP_LOGI(TAG, "SetBase: Successfully set %s", icon_name.c_str());
+    } else {
+        ESP_LOGW(TAG, "SetIcon: No icon data found for %s", icon_name.c_str());
+    }
+
     g_current_icon_type = icon_name;
 }
 
@@ -521,6 +576,13 @@ void EmoteDisplay::SetStatus(const char* const status)
         gfx_label_set_text(g_obj_label_toast, status);
     }
 }
+void EmoteDisplay::SetBaseImgApi(const std::string &icon_name)
+{
+    if (!engine_) {
+        return;
+    }
+    engine_->SetBaseImg(icon_name, this);
+}
 
 void EmoteDisplay::ShowNotification(const char* notification, int duration_ms)
 {
@@ -558,6 +620,8 @@ void EmoteDisplay::UpdateStatusBar(bool update_all)
         gfx_label_set_text(g_obj_label_clock, time_str);
         SetUIDisplayMode(UIDisplayMode::SHOW_TIME, this);
     }
+    bool visible = gfx_obj_get_visible(g_obj_img_base);
+    gfx_obj_set_visible(g_obj_img_base, !visible);
 }
 
 void EmoteDisplay::SetPowerSaveMode(bool on)
@@ -605,7 +669,7 @@ void EmoteDisplay::AddEmojiData(const std::string &name, const void* const data,
 void EmoteDisplay::AddIconData(const std::string &name, const void* const data, const size_t size)
 {
     icon_data_map_[name] = AssetData(data, size);
-    ESP_LOGD(TAG, "Added icon data: %s, size: %d", name.c_str(), size);
+    ESP_LOGI(TAG, "Added icon data: %s, size: %d", name.c_str(), size);
 
     DisplayLockGuard lock(this);
     if (name == ICON_WIFI_FAILED) {
@@ -632,7 +696,9 @@ void EmoteDisplay::AddLayoutData(const std::string &name, const std::string &ali
         {g_obj_label_clock,  UI_ELEMENT_CLOCK_LABEL},
         {g_obj_anim_listen,  UI_ELEMENT_LISTEN_ANIM},
         {g_obj_img_status,   UI_ELEMENT_STATUS_ICON},
+        {g_obj_img_base,   UI_ELEMENT_STATUS_BASE},
         {g_obj_anim_emerg_dlg, UI_ELEMENT_EMERG_DLG},
+        {g_obj_label_base, UI_ELEMENT_BASE_LABEL},
     };
 
     DisplayLockGuard lock(this);
@@ -665,6 +731,9 @@ void EmoteDisplay::AddTextFont(std::shared_ptr<LvglFont> text_font)
     }
     if (g_obj_label_clock && text_font_) {
         gfx_label_set_font(g_obj_label_clock, const_cast<void*>(static_cast<const void*>(text_font_->font())));
+    }
+    if (g_obj_label_base && text_font_) {
+        gfx_label_set_font(g_obj_label_base, const_cast<void*>(static_cast<const void*>(text_font_->font())));
     }
 }
 

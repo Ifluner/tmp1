@@ -157,7 +157,7 @@ void AudioAnalysis::OnAudioDataProcessed(const int16_t* audio_data, size_t bytes
 
     case AudioAnalysisMode::DOA_FOLLOW: {
         auto &app = Application::GetInstance();
-        if (app.GetDeviceState() == kDeviceStateSpeaking) {
+        if (app.GetDeviceState() == kDeviceStateSpeaking || app.GetDeviceState() == kDeviceStateIdle) {
             break;
         }
         // Feed to audio DOA

@@ -18,6 +18,7 @@
 static lv_obj_t *container_pomodoro = NULL;
 static lv_obj_t *container_sleep = NULL;
 static lv_obj_t *container_time_up = NULL;
+static lv_obj_t *container_muyu = NULL;
 
 
 // ============================================================================
@@ -56,12 +57,17 @@ void alarm_create_ui()
     container_sleep = alarm_sleep_24h_create_with_parent(scr);
     ui_bridge_register_page_with_cycle(PAGE_SLEEP, &container_sleep, true);
 
+    /* Create and register muuyu container */
+    container_muyu = alarm_muyu_create_with_parent(scr);
+    ui_bridge_register_page_with_cycle(PAGE_MUYU, &container_muyu, true);
+
     /* Create and register time up container */
     container_time_up = alarm_time_up_create_with_parent(scr);
     ui_bridge_register_page_with_cycle(PAGE_TIME_UP, &container_time_up, false);
 
     /* Register page switch callback for custom handling (e.g., pomodoro) */
     ui_bridge_set_page_switch_callback(main_ui_page_switch_callback, NULL);
+
 }
 
 void alarm_start_pomodoro(int32_t minutes)
