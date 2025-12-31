@@ -31,6 +31,8 @@
 
 LV_FONT_DECLARE(BUILTIN_TEXT_FONT);
 
+static gfx_obj_t *image_base_obj = nullptr;
+static gfx_obj_t *label_base_obj = nullptr;
 namespace emote {
 
 // ============================================================================
@@ -126,6 +128,28 @@ EmoteDisplay::EmoteDisplay(const esp_lcd_panel_handle_t panel, const esp_lcd_pan
             },
         };
         emote_load_assets_from_source(emote_handle_, &data);
+
+        image_base_obj = emote_create_obj_by_type(emote_handle_, "img_base", EMOTE_OBJ_TYPE_IMAGE);
+        
+        icon_data_t *icon_data = nullptr;
+        static gfx_image_dsc_t img_dsc = {0};
+
+        emote_get_icon_data_by_name(emote_handle_, "base_off", &icon_data);
+
+        memcpy(&img_dsc.header, icon_data->data, sizeof(gfx_image_header_t));
+        img_dsc.data = (const uint8_t *)icon_data->data + sizeof(gfx_image_header_t);
+        img_dsc.data_size = icon_data->size - sizeof(gfx_image_header_t);
+        gfx_img_set_src(image_base_obj, &img_dsc);
+        gfx_obj_set_visible(image_base_obj, true);
+        gfx_obj_align(image_base_obj, GFX_ALIGN_CENTER, 0, 0);
+
+        label_base_obj = emote_create_obj_by_type(emote_handle_, "label_base", EMOTE_OBJ_TYPE_LABEL);
+        gfx_obj_set_visible(label_base_obj, true);
+        gfx_obj_align(label_base_obj, GFX_ALIGN_CENTER, 0, 100);
+        gfx_label_set_text(label_base_obj, "Hello");
+        gfx_label_set_color(label_base_obj, GFX_COLOR_HEX(0xFF0000));
+        gfx_obj_set_size(label_base_obj, 200, 30);
+        ESP_LOGI(TAG, "label_base_obj: %p", label_base_obj);
     }
 }
 

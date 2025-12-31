@@ -208,7 +208,8 @@ void BaseControl::HandleCommand(uint8_t cmd, uint8_t *data, int data_len)
             if (was_offline) {
                 ESP_LOGI(TAG, "Echo base connected (reinserted)");
                 if(strcmp(current_page, "DUMMY") == 0) {
-                    emote_display->InsertAnimDialog("insert", 3500);
+                    // emote_display->InsertAnimDialog("insert", 3500);
+                    emote_display->InsertAnimDialog("eat", 3500);
                 }
             }
             break;
